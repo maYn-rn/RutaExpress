@@ -16,3 +16,11 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
+
+# Kafka: eventos del catalogo (mismo EventEnvelope que ms-rutaexpress-shipments).
+# Fuera de Docker: KAFKA_BOOTSTRAP_SERVERS=localhost:9092,localhost:9093,localhost:9094
+app:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094}
+    topics:
+      catalog-events: catalog-events

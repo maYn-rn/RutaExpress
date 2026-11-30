@@ -1,0 +1,61 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: ms-rutaexpress-kafka-admin
+  kafka:
+    # Mismo cluster para la auto-configuracion de spring-kafka (KafkaAdmin)
+    bootstrap-servers: ${app.kafka.bootstrap-servers}
+
+app:
+  kafka:
+    # Nombres internos de la red Docker. Fuera de Docker usar:
+    # KAFKA_BOOTSTRAP_SERVERS=localhost:9092,localhost:9093,localhost:9094
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094}
+
+    # ============================================================
+    #  Aprovisionamiento declarativo (TopicProvisioner, al arrancar).
+    #  Idempotente: crea lo que falta; en topicos existentes no toca
+    #  particiones y solo reconcilia retention.ms / cleanup.policy.
+    #  Reintenta la conexion max-attempts veces cada retry-interval-ms
+    #  porque el contenedor puede levantar antes que los brokers.
+    # ============================================================
+    provisioning:
+      enabled: ${KAFKA_PROVISIONING_ENABLED:true}
+      max-attempts: 10
+      retry-interval-ms: 5000
+      topics:
+        # Eventos de envio. 3 particiones = paralelismo maximo de 3 consumidores
+        # por grupo (concurrency=3 en notifications); la key es el id del envio,
+        # asi que el orden por envio se mantiene. RF 3 + min.insync.replicas=2
+        # tolera la caida de 1 broker sin perder datos. Es un log de eventos
+        # (no un estado), por eso "delete" con retencion de 30 dias.
+        - name: shipment-events
+          partitions: 3
+          replicationFactor: 3
+          retentionMs: 2592000000
+          cleanupPolicy: delete
+        # Eventos de catalogo. "compact" conserva al menos el ultimo evento de
+        # cada key (id del servicio): el topico funciona como foto vigente del
+        # catalogo y un consumidor nuevo puede reconstruirla desde el inicio.
+        # Sin retentionMs: en compactacion no se borra por antiguedad.
+        - name: catalog-events
+          partitions: 3
+          replicationFactor: 3
+          cleanupPolicy: compact
+        # DLT: el DeadLetterPublishingRecoverer publica en la MISMA particion del
+        # mensaje original, por eso el DLT necesita las mismas 3 particiones.
+        # "delete" + 30 dias: margen para investigar y reprocesar fallos.
+        - name: shipment-events.DLT
+          partitions: 3
+          replicationFactor: 3
+          retentionMs: 2592000000
+          cleanupPolicy: delete
+        # Mismo criterio que shipment-events.DLT. Aqui no se compacta: interesa
+        # conservar cada fallo, no solo el ultimo por servicio.
+        - name: catalog-events.DLT
+          partitions: 3
+          replicationFactor: 3
+          retentionMs: 2592000000
+          cleanupPolicy: delete

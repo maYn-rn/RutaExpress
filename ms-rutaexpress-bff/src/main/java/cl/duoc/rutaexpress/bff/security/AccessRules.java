@@ -31,6 +31,13 @@ public final class AccessRules {
     /** Administrar RabbitMQ (colas, exchanges, bindings): solo Admin. */
     public static final String CAN_ADMINISTER_MESSAGING = CAN_READ + " and hasRole('" + ROLE_ADMIN + "')";
 
+    /** Administrar Kafka (topicos, particiones, configs, consumer groups): solo Admin. */
+    public static final String CAN_ADMINISTER_KAFKA = CAN_READ + " and hasRole('" + ROLE_ADMIN + "')";
+
+    /** Ver la analitica de eventos (envios y catalogo): Admin u Operador, nunca Cliente. */
+    public static final String CAN_VIEW_ANALYTICS = CAN_READ
+            + " and hasAnyRole('" + ROLE_ADMIN + "','" + ROLE_OPERADOR + "')";
+
     private AccessRules() {
     }
 

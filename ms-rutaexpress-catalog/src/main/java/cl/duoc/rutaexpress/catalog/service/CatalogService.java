@@ -4,18 +4,23 @@ import cl.duoc.rutaexpress.catalog.dto.ServiceRequestDTO;
 import cl.duoc.rutaexpress.catalog.dto.ServiceResponseDTO;
 import cl.duoc.rutaexpress.catalog.entity.Service;
 import cl.duoc.rutaexpress.catalog.exception.ResourceNotFoundException;
+import cl.duoc.rutaexpress.catalog.messaging.event.EventEnvelope;
+import cl.duoc.rutaexpress.catalog.messaging.producer.CatalogEventPublisher;
 import cl.duoc.rutaexpress.catalog.repository.ServiceRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.stream.Collectors;
 
+@Slf4j
 @org.springframework.stereotype.Service
 @RequiredArgsConstructor
 public class CatalogService {
 
     private final ServiceRepository serviceRepository;
+    private final CatalogEventPublisher catalogEventPublisher;
 
     @Transactional(readOnly = true)
     public List<ServiceResponseDTO> findAll() {
@@ -39,7 +44,14 @@ public class CatalogService {
                 .capacidadTotal(request.getCapacidadTotal())
                 .capacidadDisponible(request.getCapacidadDisponible())
                 .build();
-        return toResponseDTO(serviceRepository.save(service));
+        Service saved = serviceRepository.save(service);
+        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta REST
+        try {
+            catalogEventPublisher.publish(saved, EventEnvelope.SERVICE_CREATED);
+        } catch (Exception ex) {
+            log.error("[KAFKA] Fallo al publicar SERVICE_CREATED del servicio id={}: {}", saved.getId(), ex.getMessage());
+        }
+        return toResponseDTO(saved);
     }
 
     @Transactional
@@ -56,13 +68,26 @@ public class CatalogService {
             service.setCapacidadDisponible(request.getCapacidadDisponible());
         }
 
-        return toResponseDTO(serviceRepository.save(service));
+        Service saved = serviceRepository.save(service);
+        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta REST
+        try {
+            catalogEventPublisher.publish(saved, EventEnvelope.SERVICE_UPDATED);
+        } catch (Exception ex) {
+            log.error("[KAFKA] Fallo al publicar SERVICE_UPDATED del servicio id={}: {}", saved.getId(), ex.getMessage());
+        }
+        return toResponseDTO(saved);
     }
 
     @Transactional
     public void delete(Long id) {
         Service service = getServiceOrThrow(id);
         serviceRepository.delete(service);
+        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta REST
+        try {
+            catalogEventPublisher.publish(service, EventEnvelope.SERVICE_DELETED);
+        } catch (Exception ex) {
+            log.error("[KAFKA] Fallo al publicar SERVICE_DELETED del servicio id={}: {}", service.getId(), ex.getMessage());
+        }
     }
 
     private Service getServiceOrThrow(Long id) {

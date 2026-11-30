@@ -6,6 +6,7 @@ import cl.duoc.rutaexpress.shipments.entity.Shipment;
 import cl.duoc.rutaexpress.shipments.entity.ShipmentStatus;
 import cl.duoc.rutaexpress.shipments.exception.InvalidStatusTransitionException;
 import cl.duoc.rutaexpress.shipments.messaging.ShipmentEventPublisher;
+import cl.duoc.rutaexpress.shipments.messaging.producer.KafkaShipmentEventPublisher;
 import cl.duoc.rutaexpress.shipments.repository.ShipmentRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -28,7 +29,8 @@ class ShipmentServiceEventsTest {
 
     private final ShipmentRepository repository = mock(ShipmentRepository.class);
     private final ShipmentEventPublisher publisher = mock(ShipmentEventPublisher.class);
-    private final ShipmentService service = new ShipmentService(repository, publisher);
+    private final KafkaShipmentEventPublisher kafkaPublisher = mock(KafkaShipmentEventPublisher.class);
+    private final ShipmentService service = new ShipmentService(repository, publisher, kafkaPublisher);
 
     private Shipment shipment(ShipmentStatus status) {
         return Shipment.builder()
