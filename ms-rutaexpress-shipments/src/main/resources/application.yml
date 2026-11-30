@@ -41,3 +41,10 @@ app:
       warehouse-ticket: warehouse.ticket
       # Envio registrado: guia de despacho / etiqueta
       label-gen: label.gen
+
+  # Kafka: canal adicional en paralelo a RabbitMQ (mismo EventEnvelope).
+  # Fuera de Docker: KAFKA_BOOTSTRAP_SERVERS=localhost:9092,localhost:9093,localhost:9094
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094}
+    topics:
+      shipment-events: shipment-events

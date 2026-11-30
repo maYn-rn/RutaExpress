@@ -20,6 +20,9 @@ public class WebClientConfig {
     @Value("${app.services.notifications-url}")
     private String notificationsServiceUrl;
 
+    @Value("${app.services.kafka-admin-url}")
+    private String kafkaAdminServiceUrl;
+
     @Bean
     public WebClient catalogWebClient(WebClient.Builder builder) {
         return builder.baseUrl(catalogServiceUrl).build();
@@ -38,6 +41,11 @@ public class WebClientConfig {
     @Bean
     public WebClient notificationsWebClient(WebClient.Builder builder) {
         return builder.baseUrl(notificationsServiceUrl).build();
+    }
+
+    @Bean
+    public WebClient kafkaAdminWebClient(WebClient.Builder builder) {
+        return builder.baseUrl(kafkaAdminServiceUrl).build();
     }
 
 }

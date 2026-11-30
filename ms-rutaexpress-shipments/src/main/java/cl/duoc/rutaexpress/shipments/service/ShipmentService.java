@@ -8,20 +8,25 @@ import cl.duoc.rutaexpress.shipments.entity.ShipmentStatus;
 import cl.duoc.rutaexpress.shipments.exception.InvalidStatusTransitionException;
 import cl.duoc.rutaexpress.shipments.exception.ResourceNotFoundException;
 import cl.duoc.rutaexpress.shipments.messaging.ShipmentEventPublisher;
+import cl.duoc.rutaexpress.shipments.messaging.event.EventEnvelope;
+import cl.duoc.rutaexpress.shipments.messaging.producer.KafkaShipmentEventPublisher;
 import cl.duoc.rutaexpress.shipments.repository.ShipmentRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.ZoneId;
 import java.util.List;
 import java.util.stream.Collectors;
 
+@Slf4j
 @org.springframework.stereotype.Service
 @RequiredArgsConstructor
 public class ShipmentService {
 
     private final ShipmentRepository shipmentRepository;
     private final ShipmentEventPublisher shipmentEventPublisher;
+    private final KafkaShipmentEventPublisher kafkaShipmentEventPublisher;
 
     /** Sin email devuelve todos; con email, solo los envios de ese cliente. */
     @Transactional(readOnly = true)
@@ -51,6 +56,12 @@ public class ShipmentService {
                 .build();
         Shipment saved = shipmentRepository.save(shipment);
         shipmentEventPublisher.shipmentCreated(saved);
+        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta ni a RabbitMQ
+        try {
+            kafkaShipmentEventPublisher.publish(saved, EventEnvelope.SHIPMENT_CREATED);
+        } catch (Exception ex) {
+            log.error("[KAFKA] Fallo al publicar SHIPMENT_CREATED del envio id={}: {}", saved.getId(), ex.getMessage());
+        }
         return toResponseDTO(saved);
     }
 
@@ -68,6 +79,13 @@ public class ShipmentService {
         shipment.setEstado(newStatus);
         Shipment saved = shipmentRepository.save(shipment);
         shipmentEventPublisher.shipmentStatusChanged(saved, previousStatus, request.getMotivo());
+        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta ni a RabbitMQ
+        try {
+            kafkaShipmentEventPublisher.publish(saved, EventEnvelope.SHIPMENT_STATUS_CHANGED,
+                    previousStatus, request.getMotivo());
+        } catch (Exception ex) {
+            log.error("[KAFKA] Fallo al publicar SHIPMENT_STATUS_CHANGED del envio id={}: {}", saved.getId(), ex.getMessage());
+        }
         return toResponseDTO(saved);
     }
 

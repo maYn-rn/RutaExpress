@@ -67,3 +67,23 @@ app:
       topic-pattern: "label.*"
       dead-letter-queue: q.cmd.label.dlq
       dead-letter-key: label.dlq
+
+  # ============================================================
+  #  Kafka (en paralelo a RabbitMQ): consumidores de analitica.
+  #  Tras 3 intentos fallidos el mensaje va a <topico>.DLT.
+  #  Fuera de Docker: KAFKA_BOOTSTRAP_SERVERS=localhost:9092,localhost:9093,localhost:9094
+  # ============================================================
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094}
+    topics:
+      shipment-events: shipment-events
+      catalog-events: catalog-events
+    consumer-groups:
+      shipment-analytics: notifications-shipment-analytics
+      catalog-analytics: notifications-catalog-analytics
+    consumer:
+      # Hilos consumidores por @KafkaListener, todos en el mismo consumer group.
+      # Kafka asigna cada particion a un solo miembro del grupo: con 3 particiones
+      # y concurrency 3, cada hilo consume 1 particion en paralelo. Mas hilos que
+      # particiones no suma paralelismo (los sobrantes quedan sin particion).
+      concurrency: 3

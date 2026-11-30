@@ -18,5 +18,6 @@ app:
     shipments-url: ${SHIPMENTS_SERVICE_URL:http://localhost:8082}
     rabbit-admin-url: ${RABBIT_ADMIN_SERVICE_URL:http://localhost:8084}
     notifications-url: ${NOTIFICATIONS_SERVICE_URL:http://localhost:8083}
+    kafka-admin-url: ${KAFKA_ADMIN_SERVICE_URL:http://localhost:8085}
   cors:
     frontend-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
