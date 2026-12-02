@@ -22,6 +22,10 @@ public class ShipmentResponseDTO {
     private ShipmentStatus estado;
     private String clienteNombre;
     private String clienteEmail;
+    /** Servicio del catalogo asociado (null si no se eligio). */
+    private Long serviceId;
+    /** Nombre del servicio con que se creo el envio (null si no se eligio). */
+    private String serviceName;
     /**
      * Instante absoluto (se serializa en UTC con "Z"): el navegador lo
      * muestra en la hora local del usuario.

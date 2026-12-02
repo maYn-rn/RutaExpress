@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TopicControllerTest {
 
     private static final String CREATE_BODY = """
-            {"name":"shipment-events","partitions":3,"replicationFactor":3,
+            {"name":"demo-events","partitions":3,"replicationFactor":3,
              "retentionMs":2592000000,"cleanupPolicy":"delete"}
             """;
 
@@ -41,11 +41,11 @@ class TopicControllerTest {
     @Test
     void createTopicRespondeCreatedConElResumen() throws Exception {
         when(topicService.createTopic(any(CreateTopicRequest.class)))
-                .thenReturn(new TopicSummaryResponse("shipment-events", 3, 3, 2592000000L, "delete"));
+                .thenReturn(new TopicSummaryResponse("demo-events", 3, 3, 2592000000L, "delete"));
 
         mockMvc.perform(post("/topics").contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.name").value("shipment-events"))
+                .andExpect(jsonPath("$.name").value("demo-events"))
                 .andExpect(jsonPath("$.partitions").value(3))
                 .andExpect(jsonPath("$.replicationFactor").value(3))
                 .andExpect(jsonPath("$.retentionMs").value(2592000000L))
@@ -55,12 +55,12 @@ class TopicControllerTest {
     @Test
     void createTopicResponde409SiElTopicoYaExiste() throws Exception {
         when(topicService.createTopic(any(CreateTopicRequest.class)))
-                .thenThrow(new ResourceConflictException("El topico 'shipment-events' ya existe"));
+                .thenThrow(new ResourceConflictException("El topico 'demo-events' ya existe"));
 
         mockMvc.perform(post("/topics").contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.message").value("El topico 'shipment-events' ya existe"));
+                .andExpect(jsonPath("$.message").value("El topico 'demo-events' ya existe"));
     }
 
     @Test
@@ -73,10 +73,10 @@ class TopicControllerTest {
 
     @Test
     void increasePartitionsResponde400SiElNuevoNumeroNoEsMayor() throws Exception {
-        when(topicService.increasePartitions(eq("shipment-events"), anyInt()))
+        when(topicService.increasePartitions(eq("demo-events"), anyInt()))
                 .thenThrow(new InvalidRequestException("El nuevo valor debe ser mayor a 3"));
 
-        mockMvc.perform(put("/topics/shipment-events/partitions")
+        mockMvc.perform(put("/topics/demo-events/partitions")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"newPartitionCount\":3}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("El nuevo valor debe ser mayor a 3"));
@@ -84,10 +84,10 @@ class TopicControllerTest {
 
     @Test
     void increasePartitionsRespondeOkConElNuevoTotal() throws Exception {
-        when(topicService.increasePartitions("shipment-events", 6))
-                .thenReturn(new TopicSummaryResponse("shipment-events", 6, 3, 2592000000L, "delete"));
+        when(topicService.increasePartitions("demo-events", 6))
+                .thenReturn(new TopicSummaryResponse("demo-events", 6, 3, 2592000000L, "delete"));
 
-        mockMvc.perform(put("/topics/shipment-events/partitions")
+        mockMvc.perform(put("/topics/demo-events/partitions")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"newPartitionCount\":6}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.partitions").value(6));
@@ -95,7 +95,7 @@ class TopicControllerTest {
 
     @Test
     void increasePartitionsResponde400SiElValorEsMenorAUno() throws Exception {
-        mockMvc.perform(put("/topics/shipment-events/partitions")
+        mockMvc.perform(put("/topics/demo-events/partitions")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"newPartitionCount\":0}"))
                 .andExpect(status().isBadRequest());
 

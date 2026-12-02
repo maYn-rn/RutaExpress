@@ -1,0 +1,97 @@
+# RabbitMQ de RutaExpress: cluster de 2 nodos (rabbit1 + rabbit2) con Management UI.
+# Usa la red externa rutaexpress-net (la crea start-all.ps1).
+# Uso: docker compose -f infra/mq/compose.yml up -d   (o .\start-all.ps1)
+#
+#   rabbit1 -> AMQP localhost:5672, panel http://localhost:15672 (admin / admin123)
+#   rabbit2 -> AMQP localhost:5673, panel http://localhost:15673
+#
+# Version: se mantiene la rama 3.x que ya usaba el proyecto (rabbitmq:3-management
+# = 3.13.7), fijada en 3.13 para que el cluster sea reproducible. En 3.13 las colas
+# clasicas espejadas (politica ha-mode) siguen permitidas aunque estan deprecadas;
+# en 4.x se eliminaron y habria que usar colas quorum.
+#
+# Volumen antiguo: la RabbitMQ de un solo nodo (servicio "rabbitmq" del
+# docker-compose.yml raiz) dejo el volumen rutaexpress_rabbitmq_data con las
+# colas q.cmd.* y la identidad del nodo rabbit@<id-de-contenedor>. Un cluster nuevo
+# no puede reutilizarlo; cuando ya no se necesite, borrarlo con:
+#   docker volume rm rutaexpress_rabbitmq_data
+#
+# Ver el cluster:  docker exec rabbit1 rabbitmqctl cluster_status
+# Empezar de cero: docker compose -f infra/mq/compose.yml down -v
+
+name: rutaexpress-mq
+
+x-rabbit-env: &rabbit-env
+  # Ambos nodos deben compartir la cookie de Erlang para poder formar el cluster.
+  RABBITMQ_ERLANG_COOKIE: rutaexpress-erlang-cookie
+  RABBITMQ_DEFAULT_USER: admin
+  RABBITMQ_DEFAULT_PASS: admin123
+
+services:
+  rabbit1:
+    image: rabbitmq:3.13-management
+    hostname: rabbit1
+    container_name: rabbit1
+    environment: *rabbit-env
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Management UI
+    volumes:
+      - rabbit1_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  rabbit2:
+    image: rabbitmq:3.13-management
+    hostname: rabbit2
+    container_name: rabbit2
+    environment: *rabbit-env
+    # El script arranca RabbitMQ y, una vez que rabbit1 responde, une este nodo
+    # al cluster (stop_app, reset, join_cluster rabbit@rabbit1, start_app).
+    # Si el nodo ya pertenece al cluster (reinicio) no hace nada.
+    entrypoint: ["/bin/bash", "/opt/rutaexpress/join-cluster.sh"]
+    depends_on:
+      rabbit1:
+        condition: service_healthy
+    ports:
+      - "5673:5672"     # AMQP
+      - "15673:15672"   # Management UI
+    volumes:
+      - rabbit2_data:/var/lib/rabbitmq
+      - ./join-cluster.sh:/opt/rutaexpress/join-cluster.sh:ro
+    healthcheck:
+      # Sano solo cuando esta corriendo Y ya es miembro del cluster de rabbit1.
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmqctl -q cluster_status | grep -q rabbit@rabbit1"]
+      interval: 10s
+      timeout: 15s
+      retries: 18
+      start_period: 30s
+
+  # Inicializacion idempotente: aplica la politica de alta disponibilidad a las
+  # colas q.* (set_policy sobrescribe si ya existe) y termina.
+  rabbit-init:
+    image: rabbitmq:3.13-management
+    container_name: rabbit-init
+    environment: *rabbit-env
+    depends_on:
+      rabbit1:
+        condition: service_healthy
+      rabbit2:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/bash", "/opt/rutaexpress/init-policies.sh"]
+    volumes:
+      - ./init-policies.sh:/opt/rutaexpress/init-policies.sh:ro
+
+volumes:
+  rabbit1_data:
+  rabbit2_data:
+
+networks:
+  default:
+    name: rutaexpress-net
+    external: true

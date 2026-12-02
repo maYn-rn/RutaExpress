@@ -1,6 +1,22 @@
-# Entorno LOCAL: MySQL y RabbitMQ en Docker + los 5 microservicios.
-# Uso: docker compose up --build   (desde la raiz del repo)
+# Entorno LOCAL: MySQL + los 8 microservicios (apps).
+# La mensajeria vive en composes separados por tecnologia:
+#   infra/mq/compose.yml     -> cluster RabbitMQ (rabbit1, rabbit2)
+#   infra/kafka/compose.yml  -> Zookeeper x3, 3 brokers, Kafka-UI
+# Todos comparten la red externa rutaexpress-net.
+#
+# Uso recomendado (crea la red y levanta todo en orden): .\start-all.ps1
+# Para bajar todo sin borrar volumenes:                   .\stop-all.ps1
+# Solo las apps (con mq y kafka ya arriba):  docker compose up -d --build
 # Para AWS usar docker-compose.aws.yml.
+
+name: rutaexpress
+
+# Conexion comun a RabbitMQ: los clientes reciben ambos nodos del cluster
+# y se reconectan al otro si uno cae.
+x-rabbit-env: &rabbit-env
+  RABBITMQ_ADDRESSES: rabbit1:5672,rabbit2:5672
+  RABBITMQ_USER: admin
+  RABBITMQ_PASSWORD: admin123
 
 services:
   mysql:
@@ -22,23 +38,23 @@ services:
       retries: 5
       start_period: 30s
 
-  rabbitmq:
-    image: rabbitmq:3-management
-    container_name: rutaexpress-rabbitmq
-    environment:
-      RABBITMQ_DEFAULT_USER: admin
-      RABBITMQ_DEFAULT_PASS: admin123
-    ports:
-      - "5672:5672"     # AMQP (microservicios)
-      - "15672:15672"   # Panel web: http://localhost:15672
+  # Crea los esquemas extra (rutaexpress_audit) y da permisos a catalog_user.
+  # Idempotente y de una sola ejecucion: corre en cada arranque y termina.
+  # Funciona tambien con un volumen mysql_data ya existente (initdb.d no).
+  mysql-init:
+    image: mysql:8
+    container_name: rutaexpress-mysql-init
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
+      - ./infra/mysql/init-schemas.sql:/sql/init-schemas.sql:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        until mysql -h mysql -uroot -prootpass -e 'SELECT 1' >/dev/null 2>&1; do sleep 2; done;
+        mysql -h mysql -uroot -prootpass < /sql/init-schemas.sql && echo '[mysql-init] esquemas listos'
 
   catalog:
     build: ./ms-rutaexpress-catalog
@@ -62,17 +78,13 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
     environment:
+      <<: *rabbit-env
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: catalog_db
       DB_USER: catalog_user
       DB_PASSWORD: catalog_pass
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: admin
-      RABBITMQ_PASSWORD: admin123
       KAFKA_BOOTSTRAP_SERVERS: kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094
     ports:
       - "8082:8082"
@@ -83,33 +95,73 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
     environment:
+      <<: *rabbit-env
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: catalog_db
       DB_USER: catalog_user
       DB_PASSWORD: catalog_pass
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: admin
-      RABBITMQ_PASSWORD: admin123
-      KAFKA_BOOTSTRAP_SERVERS: kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094
     ports:
       - "8083:8083"
 
   rabbit-admin:
     build: ./ms-rutaexpress-rabbit-admin
     container_name: rutaexpress-rabbit-admin
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
     environment:
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: admin
-      RABBITMQ_PASSWORD: admin123
+      <<: *rabbit-env
     ports:
       - "8084:8084"
+
+  # Auditoria: consume audit.timeline y shipments.events (group audit-service)
+  # y expone una API de solo lectura. Base propia: rutaexpress_audit.
+  audit:
+    build: ./ms-rutaexpress-audit
+    container_name: rutaexpress-audit
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mysql-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: rutaexpress_audit
+      DB_USER: catalog_user
+      DB_PASSWORD: catalog_pass
+      KAFKA_BOOTSTRAP_SERVERS: kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094
+    ports:
+      - "8087:8087"
+
+  # Reportes/KPIs: consume shipments.events (group report-service, independiente
+  # de audit-service) y expone una API de solo lectura. Base propia: rutaexpress_report.
+  # El servicio de cada envio (id + nombre) viaja en el evento: no depende de catalog.
+  report:
+    build: ./ms-rutaexpress-report
+    container_name: rutaexpress-report
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mysql-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: rutaexpress_report
+      DB_USER: catalog_user
+      DB_PASSWORD: catalog_pass
+      KAFKA_BOOTSTRAP_SERVERS: kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094
+    ports:
+      - "8088:8088"
+
+  kafka-admin:
+    build:
+      context: ./ms-rutaexpress-kafka-admin
+    container_name: rutaexpress-kafka-admin
+    ports:
+      - "8085:8085"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094
 
   bff:
     build: ./ms-rutaexpress-bff
@@ -120,6 +172,8 @@ services:
       - notifications
       - rabbit-admin
       - kafka-admin
+      - audit
+      - report
     environment:
       AZURE_AD_ISSUER_URI: https://login.microsoftonline.com/${AZURE_TENANT_ID:-9a929219-a0de-43ee-8628-b1821809e400}/v2.0
       AZURE_AD_AUDIENCE: ${AZURE_CLIENT_ID:-c00f97ec-90e5-442b-905f-fe9641efd268}
@@ -128,98 +182,17 @@ services:
       NOTIFICATIONS_SERVICE_URL: http://notifications:8083
       RABBIT_ADMIN_SERVICE_URL: http://rabbit-admin:8084
       KAFKA_ADMIN_SERVICE_URL: http://kafka-admin:8085
+      AUDIT_SERVICE_URL: http://audit:8087
+      REPORT_SERVICE_URL: http://report:8088
       FRONTEND_ORIGIN: http://localhost:3000
       JAVA_TOOL_OPTIONS: -Djava.net.preferIPv4Stack=true
     ports:
       - "8080:8080"
 
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.6.1
-    container_name: rutaexpress-zookeeper
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-    ports:
-      - "2181:2181"
-
-  kafka-broker-1:
-    image: confluentinc/cp-kafka:7.6.1
-    container_name: rutaexpress-kafka-1
-    depends_on:
-      - zookeeper
-    ports:
-      - "9092:9092"
-    environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-broker-1:29092,PLAINTEXT_HOST://localhost:9092
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
-      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
-      KAFKA_MIN_INSYNC_REPLICAS: 2
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-
-  kafka-broker-2:
-    image: confluentinc/cp-kafka:7.6.1
-    container_name: rutaexpress-kafka-2
-    depends_on:
-      - zookeeper
-    ports:
-      - "9093:9093"
-    environment:
-      KAFKA_BROKER_ID: 2
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-broker-2:29093,PLAINTEXT_HOST://localhost:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
-      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
-      KAFKA_MIN_INSYNC_REPLICAS: 2
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-
-  kafka-broker-3:
-    image: confluentinc/cp-kafka:7.6.1
-    container_name: rutaexpress-kafka-3
-    depends_on:
-      - zookeeper
-    ports:
-      - "9094:9094"
-    environment:
-      KAFKA_BROKER_ID: 3
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-broker-3:29094,PLAINTEXT_HOST://localhost:9094
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
-      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
-      KAFKA_MIN_INSYNC_REPLICAS: 2
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-
-  kafka-ui:
-    image: provectuslabs/kafka-ui:latest
-    container_name: rutaexpress-kafka-ui
-    depends_on:
-      - kafka-broker-1
-      - kafka-broker-2
-      - kafka-broker-3
-    ports:
-      - "8086:8080"
-    environment:
-      KAFKA_CLUSTERS_0_NAME: rutaexpress
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094
-      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
-
-  kafka-admin:
-    build:
-      context: ./ms-rutaexpress-kafka-admin
-    container_name: rutaexpress-kafka-admin
-    depends_on:
-      - kafka-broker-1
-      - kafka-broker-2
-      - kafka-broker-3
-    ports:
-      - "8085:8085"
-    environment:
-      KAFKA_BOOTSTRAP_SERVERS: kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094
-
 volumes:
   mysql_data:
-  rabbitmq_data:
+
+networks:
+  default:
+    name: rutaexpress-net
+    external: true

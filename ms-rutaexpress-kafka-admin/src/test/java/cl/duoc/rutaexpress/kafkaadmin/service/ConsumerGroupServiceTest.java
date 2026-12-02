@@ -33,8 +33,8 @@ import static org.mockito.Mockito.when;
 @SuppressWarnings("unchecked")
 class ConsumerGroupServiceTest {
 
-    private static final String GROUP = "notifications-shipment-analytics";
-    private static final String TOPIC = "shipment-events";
+    private static final String GROUP = "report-service";
+    private static final String TOPIC = "shipments.events";
 
     private final AdminClient adminClient = mock(AdminClient.class);
     private final KafkaConsumer<String, String> offsetsConsumer = mock(KafkaConsumer.class);

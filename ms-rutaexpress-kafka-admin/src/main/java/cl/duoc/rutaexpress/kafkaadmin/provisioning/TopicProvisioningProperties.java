@@ -23,15 +23,24 @@ public record TopicProvisioningProperties(
 ) {
 
     /**
-     * @param retentionMs   null = no se fija retention.ms (queda el default del broker)
-     * @param cleanupPolicy null = no se fija cleanup.policy
+     * Cada config en null = no se fija en el topico (queda el default del broker).
+     *
+     * @param retentionMs            retention.ms
+     * @param cleanupPolicy          cleanup.policy (delete | compact | compact,delete)
+     * @param minInsyncReplicas      min.insync.replicas
+     * @param deleteRetentionMs      delete.retention.ms (cuanto viven los tombstones al compactar)
+     * @param minCleanableDirtyRatio min.cleanable.dirty.ratio (como texto, ej. "0.5", para
+     *                               compararlo tal cual con lo que devuelve el broker)
      */
     public record TopicSpec(
             String name,
             int partitions,
             short replicationFactor,
             Long retentionMs,
-            String cleanupPolicy
+            String cleanupPolicy,
+            Integer minInsyncReplicas,
+            Long deleteRetentionMs,
+            String minCleanableDirtyRatio
     ) {
     }
 

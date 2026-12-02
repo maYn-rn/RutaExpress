@@ -31,9 +31,14 @@ import java.util.concurrent.ExecutionException;
  *
  * Para cada topico de app.kafka.provisioning.topics:
  *   - si no existe: se crea con particiones, replication factor y configs;
- *   - si ya existe: NO se tocan particiones ni RF; solo se reconcilian
- *     retention.ms y cleanup.policy con incrementalAlterConfigs (y solo si
- *     difieren del valor actual).
+ *   - si ya existe: NO se tocan particiones ni RF; solo se reconcilian las
+ *     configs declaradas (retention.ms, cleanup.policy, min.insync.replicas,
+ *     delete.retention.ms, min.cleanable.dirty.ratio) con
+ *     incrementalAlterConfigs, y solo las que difieren del valor actual.
+ *
+ * Nunca borra topicos: los que existen en el cluster pero ya no estan
+ * declarados (ej. de una version anterior) solo se listan en
+ * el log. Borrarlos es una decision manual (kafka-topics --delete o la API).
  *
  * El contenedor puede arrancar antes que los brokers: se reintenta la conexion
  * (maxAttempts x retryIntervalMs) hasta que haya al menos tantos brokers vivos
@@ -74,6 +79,7 @@ public class TopicProvisioner implements ApplicationRunner {
                     log.error("[PROVISIONING] Error con el topico '{}': {}", spec.name(), describe(ex));
                 }
             }
+            logUndeclared(existing, topics);
             log.info("[PROVISIONING] Terminado: {} topicos declarados, {} con error", topics.size(), failures);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -134,7 +140,26 @@ public class TopicProvisioner implements ApplicationRunner {
         if (spec.cleanupPolicy() != null && !spec.cleanupPolicy().isBlank()) {
             configs.put(TopicConfig.CLEANUP_POLICY_CONFIG, spec.cleanupPolicy());
         }
+        if (spec.minInsyncReplicas() != null) {
+            configs.put(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, spec.minInsyncReplicas().toString());
+        }
+        if (spec.deleteRetentionMs() != null) {
+            configs.put(TopicConfig.DELETE_RETENTION_MS_CONFIG, spec.deleteRetentionMs().toString());
+        }
+        if (spec.minCleanableDirtyRatio() != null && !spec.minCleanableDirtyRatio().isBlank()) {
+            configs.put(TopicConfig.MIN_CLEANABLE_DIRTY_RATIO_CONFIG, spec.minCleanableDirtyRatio());
+        }
         return configs;
+    }
+
+    /** Topicos de la aplicacion que existen pero ya no estan declarados: se informan, no se borran. */
+    private static void logUndeclared(Set<String> existing, List<TopicSpec> topics) {
+        Set<String> declared = new java.util.HashSet<>();
+        topics.forEach(spec -> declared.add(spec.name()));
+        existing.stream()
+                .filter(name -> !name.startsWith("_") && !declared.contains(name))
+                .sorted()
+                .forEach(name -> log.info("[PROVISIONING] Topico NO DECLARADO (se conserva, no se borra): {}", name));
     }
 
     private static int requiredBrokers(List<TopicSpec> topics) {

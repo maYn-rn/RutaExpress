@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
 @SuppressWarnings("unchecked")
 class TopicServiceTest {
 
-    private static final String TOPIC = "shipment-events";
+    private static final String TOPIC = "demo-events";
     private static final List<Node> BROKERS = List.of(new Node(1, "b1", 29092), new Node(2, "b2", 29093),
             new Node(3, "b3", 29094));
 

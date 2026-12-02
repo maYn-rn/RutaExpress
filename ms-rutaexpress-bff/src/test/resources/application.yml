@@ -14,5 +14,7 @@ app:
     rabbit-admin-url: http://localhost:8084
     notifications-url: http://localhost:8083
     kafka-admin-url: http://localhost:8085
+    audit-url: http://localhost:8087
+    report-url: http://localhost:8088
   cors:
     frontend-origin: http://localhost:3000

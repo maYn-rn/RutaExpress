@@ -1,0 +1,52 @@
+server:
+  port: 8087
+
+spring:
+  application:
+    name: ms-rutaexpress-audit
+  datasource:
+    # Esquema propio. En Docker lo crea (y da permisos a DB_USER) el contenedor
+    # mysql-init del docker-compose.yml raiz; fuera de Docker basta un usuario
+    # con permiso para crearlo (createDatabaseIfNotExist).
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:rutaexpress_audit}?createDatabaseIfNotExist=true&serverTimezone=UTC
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        # occurredAt / receivedAt son Instant: se guardan y leen siempre en UTC
+        jdbc:
+          time_zone: UTC
+  kafka:
+    # Para los beans que Spring Boot crea por su cuenta (ej. KafkaAdmin): mismo cluster
+    bootstrap-servers: ${app.kafka.bootstrap-servers}
+
+# ============================================================
+#  Kafka: consumidor de auditoria (ver KafkaConsumerConfig).
+#  Fuera de Docker: KAFKA_BOOTSTRAP_SERVERS=localhost:9092,localhost:9093,localhost:9094
+# ============================================================
+app:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094}
+    topics:
+      audit-timeline: audit.timeline
+      shipments-events: shipments.events
+    consumer:
+      # Un solo consumer group para ambos listeners (cada uno lee su topico)
+      group-id: audit-service
+      # Hilos por listener. 3 = una particion por hilo (los topicos tienen 3)
+      concurrency: ${KAFKA_CONSUMER_CONCURRENCY:3}
+      # Nombre del consumidor en la DLT: <topico>.<dlt-name>.DLT
+      #   audit.timeline   -> audit.timeline.audit.DLT
+      #   shipments.events -> shipments.events.audit.DLT
+      dlt-name: audit
+      # Permite apagar los listeners (ej. para depurar la API sin Kafka)
+      auto-startup: ${KAFKA_CONSUMER_AUTO_STARTUP:true}
+
+  audit:
+    # Tamano maximo de pagina de GET /api/audit/events
+    max-page-size: 100

@@ -16,6 +16,8 @@ jest.mock('./services/apiClient');
 
 describe('Vista segun el rol', () => {
   beforeEach(() => {
+    // BrowserRouter usa la URL real de jsdom: cada test parte desde "/"
+    window.history.pushState({}, '', '/');
     useApiClient.mockReturnValue({ get: jest.fn().mockResolvedValue({ data: [] }), put: jest.fn() });
   });
 
@@ -36,5 +38,33 @@ describe('Vista segun el rol', () => {
     expect(await screen.findByRole('button', { name: 'Catalogo' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Envios' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Mis envios' })).not.toBeInTheDocument();
+  });
+
+  test('Auditor entra directo a la auditoria y solo ve ese enlace', async () => {
+    useUserRoles.mockReturnValue(['Auditor']);
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Auditoria' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Auditoria' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Reportes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Mis envios' })).not.toBeInTheDocument();
+  });
+
+  test('Admin ve los enlaces a Reportes y Auditoria', async () => {
+    useUserRoles.mockReturnValue(['Admin']);
+    render(<App />);
+
+    expect(await screen.findByRole('link', { name: 'Reportes' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Auditoria' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Catalogo' })).toBeInTheDocument();
+  });
+
+  test('Operador no ve el menu de Reportes ni Auditoria', async () => {
+    useUserRoles.mockReturnValue(['Operador']);
+    render(<App />);
+
+    await screen.findByRole('button', { name: 'Catalogo' });
+    expect(screen.queryByRole('link', { name: 'Reportes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Auditoria' })).not.toBeInTheDocument();
   });
 });

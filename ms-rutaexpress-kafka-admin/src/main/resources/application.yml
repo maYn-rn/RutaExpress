@@ -17,7 +17,7 @@ app:
     # ============================================================
     #  Aprovisionamiento declarativo (TopicProvisioner, al arrancar).
     #  Idempotente: crea lo que falta; en topicos existentes no toca
-    #  particiones y solo reconcilia retention.ms / cleanup.policy.
+    #  particiones y solo reconcilia las configs declaradas. Nunca borra.
     #  Reintenta la conexion max-attempts veces cada retry-interval-ms
     #  porque el contenedor puede levantar antes que los brokers.
     # ============================================================
@@ -25,37 +25,51 @@ app:
       enabled: ${KAFKA_PROVISIONING_ENABLED:true}
       max-attempts: 10
       retry-interval-ms: 5000
+      # Caso 3 / EP5: todos con 3 particiones, RF 3 y min.insync.replicas=2.
+      # Con acks=all en los productores, un mensaje se confirma cuando esta en
+      # al menos 2 de las 3 replicas: se tolera la caida de 1 broker sin perder datos.
+      # Un topico que exista pero no este declarado aqui NO se borra: el
+      # provisioner solo lo informa (se elimina a mano, ej. DELETE /topics/{nombre}).
       topics:
-        # Eventos de envio. 3 particiones = paralelismo maximo de 3 consumidores
-        # por grupo (concurrency=3 en notifications); la key es el id del envio,
-        # asi que el orden por envio se mantiene. RF 3 + min.insync.replicas=2
-        # tolera la caida de 1 broker sin perder datos. Es un log de eventos
-        # (no un estado), por eso "delete" con retencion de 30 dias.
-        - name: shipment-events
+        # Hechos de negocio de los envios (key = shipmentId: orden por envio).
+        # Log de eventos, no estado: "delete" con retencion de 5 dias.
+        - name: shipments.events
           partitions: 3
           replicationFactor: 3
-          retentionMs: 2592000000
+          minInsyncReplicas: 2
           cleanupPolicy: delete
-        # Eventos de catalogo. "compact" conserva al menos el ultimo evento de
-        # cada key (id del servicio): el topico funciona como foto vigente del
-        # catalogo y un consumidor nuevo puede reconstruirla desde el inicio.
-        # Sin retentionMs: en compactacion no se borra por antiguedad.
-        - name: catalog-events
+          retentionMs: 432000000          # 5 dias
+        # Linea de tiempo de auditoria (key = eventId). compact,delete: se
+        # compacta por key y ademas se borra lo que supera 21 dias.
+        # delete.retention.ms: cuanto se conservan los tombstones (1 dia).
+        # min.cleanable.dirty.ratio 0.5: compacta cuando la mitad del log esta "sucio".
+        - name: audit.timeline
           partitions: 3
           replicationFactor: 3
-          cleanupPolicy: compact
-        # DLT: el DeadLetterPublishingRecoverer publica en la MISMA particion del
-        # mensaje original, por eso el DLT necesita las mismas 3 particiones.
-        # "delete" + 30 dias: margen para investigar y reprocesar fallos.
-        - name: shipment-events.DLT
+          minInsyncReplicas: 2
+          cleanupPolicy: compact,delete
+          retentionMs: 1814400000         # 21 dias
+          deleteRetentionMs: 86400000     # 1 dia
+          minCleanableDirtyRatio: "0.5"
+        # DLT por consumidor: <topico>.<consumidor>.DLT. El
+        # DeadLetterPublishingRecoverer publica en la MISMA particion del mensaje
+        # original, por eso tienen las mismas 3 particiones. 10 dias para
+        # investigar y reprocesar.
+        - name: shipments.events.audit.DLT
           partitions: 3
           replicationFactor: 3
-          retentionMs: 2592000000
+          minInsyncReplicas: 2
           cleanupPolicy: delete
-        # Mismo criterio que shipment-events.DLT. Aqui no se compacta: interesa
-        # conservar cada fallo, no solo el ultimo por servicio.
-        - name: catalog-events.DLT
+          retentionMs: 864000000          # 10 dias
+        - name: shipments.events.report.DLT
           partitions: 3
           replicationFactor: 3
-          retentionMs: 2592000000
+          minInsyncReplicas: 2
           cleanupPolicy: delete
+          retentionMs: 864000000          # 10 dias
+        - name: audit.timeline.audit.DLT
+          partitions: 3
+          replicationFactor: 3
+          minInsyncReplicas: 2
+          cleanupPolicy: delete
+          retentionMs: 864000000          # 10 dias

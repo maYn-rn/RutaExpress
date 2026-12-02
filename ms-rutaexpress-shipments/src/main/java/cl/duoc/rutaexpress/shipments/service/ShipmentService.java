@@ -8,8 +8,7 @@ import cl.duoc.rutaexpress.shipments.entity.ShipmentStatus;
 import cl.duoc.rutaexpress.shipments.exception.InvalidStatusTransitionException;
 import cl.duoc.rutaexpress.shipments.exception.ResourceNotFoundException;
 import cl.duoc.rutaexpress.shipments.messaging.ShipmentEventPublisher;
-import cl.duoc.rutaexpress.shipments.messaging.event.EventEnvelope;
-import cl.duoc.rutaexpress.shipments.messaging.producer.KafkaShipmentEventPublisher;
+import cl.duoc.rutaexpress.shipments.messaging.kafka.producer.ShipmentKafkaPublisher;
 import cl.duoc.rutaexpress.shipments.repository.ShipmentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,7 +25,7 @@ public class ShipmentService {
 
     private final ShipmentRepository shipmentRepository;
     private final ShipmentEventPublisher shipmentEventPublisher;
-    private final KafkaShipmentEventPublisher kafkaShipmentEventPublisher;
+    private final ShipmentKafkaPublisher shipmentKafkaPublisher;
 
     /** Sin email devuelve todos; con email, solo los envios de ese cliente. */
     @Transactional(readOnly = true)
@@ -52,15 +51,19 @@ public class ShipmentService {
                 .pesoKg(request.getPesoKg())
                 .clienteNombre(request.getClienteNombre())
                 .clienteEmail(request.getClienteEmail().trim().toLowerCase())
+                .serviceId(request.getServiceId())
+                .serviceName(blankToNull(request.getServiceName()))
                 .estado(ShipmentStatus.CREADO)
                 .build();
         Shipment saved = shipmentRepository.save(shipment);
         shipmentEventPublisher.shipmentCreated(saved);
-        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta ni a RabbitMQ
+        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta ni a RabbitMQ.
+        // El publicador ya captura y registra los errores de envio (topico, key, eventId); este
+        // try/catch es la ultima red por si falla algo antes de enviar (ej. al armar el evento).
         try {
-            kafkaShipmentEventPublisher.publish(saved, EventEnvelope.SHIPMENT_CREATED);
+            shipmentKafkaPublisher.shipmentCreated(saved);
         } catch (Exception ex) {
-            log.error("[KAFKA] Fallo al publicar SHIPMENT_CREATED del envio id={}: {}", saved.getId(), ex.getMessage());
+            log.error("[KAFKA] Fallo al publicar SHIPMENT_CREATED del envio id={}: {}", saved.getId(), ex.getMessage(), ex);
         }
         return toResponseDTO(saved);
     }
@@ -79,12 +82,14 @@ public class ShipmentService {
         shipment.setEstado(newStatus);
         Shipment saved = shipmentRepository.save(shipment);
         shipmentEventPublisher.shipmentStatusChanged(saved, previousStatus, request.getMotivo());
-        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta ni a RabbitMQ
+        // Kafka es un canal adicional: si falla solo queda en el log, nunca afecta la respuesta ni a RabbitMQ.
+        // El publicador ya captura y registra los errores de envio (topico, key, eventId); este
+        // try/catch es la ultima red por si falla algo antes de enviar (ej. al armar el evento).
         try {
-            kafkaShipmentEventPublisher.publish(saved, EventEnvelope.SHIPMENT_STATUS_CHANGED,
-                    previousStatus, request.getMotivo());
+            shipmentKafkaPublisher.shipmentStatusChanged(saved, previousStatus, request.getMotivo());
         } catch (Exception ex) {
-            log.error("[KAFKA] Fallo al publicar SHIPMENT_STATUS_CHANGED del envio id={}: {}", saved.getId(), ex.getMessage());
+            log.error("[KAFKA] Fallo al publicar SHIPMENT_STATUS_CHANGED del envio id={}: {}", saved.getId(),
+                    ex.getMessage(), ex);
         }
         return toResponseDTO(saved);
     }
@@ -98,6 +103,10 @@ public class ShipmentService {
     private Shipment getShipmentOrThrow(Long id) {
         return shipmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Envio no encontrado con id: " + id));
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private ShipmentStatus parseStatus(String rawStatus) {
@@ -117,6 +126,8 @@ public class ShipmentService {
                 .estado(shipment.getEstado())
                 .clienteNombre(shipment.getClienteNombre())
                 .clienteEmail(shipment.getClienteEmail())
+                .serviceId(shipment.getServiceId())
+                .serviceName(shipment.getServiceName())
                 // Hibernate guarda la fecha en la zona de la JVM; se convierte a instante absoluto.
                 .fechaCreacion(shipment.getFechaCreacion() != null
                         ? shipment.getFechaCreacion().atZone(ZoneId.systemDefault()).toInstant()

@@ -55,6 +55,7 @@ services:
       DB_USER: ${RDS_USER}
       DB_PASSWORD: ${RDS_PASSWORD}
       RABBITMQ_HOST: rabbitmq
+      RABBITMQ_ADDRESSES: rabbitmq:5672
       RABBITMQ_USER: ${RABBITMQ_USER}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
       JAVA_TOOL_OPTIONS: -Xmx256m -Djava.net.preferIPv4Stack=true
@@ -78,6 +79,7 @@ services:
       DB_USER: ${RDS_USER}
       DB_PASSWORD: ${RDS_PASSWORD}
       RABBITMQ_HOST: rabbitmq
+      RABBITMQ_ADDRESSES: rabbitmq:5672
       RABBITMQ_USER: ${RABBITMQ_USER}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
       JAVA_TOOL_OPTIONS: -Xmx256m -Djava.net.preferIPv4Stack=true
@@ -93,6 +95,7 @@ services:
         condition: service_healthy
     environment:
       RABBITMQ_HOST: rabbitmq
+      RABBITMQ_ADDRESSES: rabbitmq:5672
       RABBITMQ_USER: ${RABBITMQ_USER}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
       JAVA_TOOL_OPTIONS: -Xmx192m

@@ -60,7 +60,7 @@ describe('ShipmentList', () => {
     render(<ShipmentList />);
     await waitFor(() => expect(screen.queryByText(/cargando envios/i)).not.toBeInTheDocument());
 
-    const select = screen.getByRole('combobox');
+    const select = screen.getByRole('combobox', { name: /cambiar estado/i });
     const optionLabels = within(select)
       .getAllByRole('option')
       .map((option) => option.textContent);
@@ -74,7 +74,7 @@ describe('ShipmentList', () => {
     render(<ShipmentList />);
     await waitFor(() => expect(screen.queryByText(/cargando envios/i)).not.toBeInTheDocument());
 
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /cambiar estado/i })).not.toBeInTheDocument();
     expect(screen.getByText('ENTREGADO')).toBeInTheDocument();
   });
 
@@ -82,7 +82,7 @@ describe('ShipmentList', () => {
     render(<ShipmentList />);
     await waitFor(() => expect(screen.queryByText(/cargando envios/i)).not.toBeInTheDocument());
 
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'EN_TRANSITO' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /cambiar estado/i }), { target: { value: 'EN_TRANSITO' } });
 
     await waitFor(() => {
       expect(apiClientMock.put).toHaveBeenCalledWith('/api/shipments/1/estado', { estado: 'EN_TRANSITO' });
@@ -116,7 +116,7 @@ describe('ShipmentList', () => {
     render(<ShipmentList />);
     await waitFor(() => expect(screen.queryByText(/cargando envios/i)).not.toBeInTheDocument());
 
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /cambiar estado/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/nuevo envio/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /eliminar/i })).not.toBeInTheDocument();
   });
@@ -126,7 +126,7 @@ describe('ShipmentList', () => {
     render(<ShipmentList />);
     await waitFor(() => expect(screen.queryByText(/cargando envios/i)).not.toBeInTheDocument());
 
-    expect(screen.getByRole('combobox')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /cambiar estado/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /eliminar/i })).not.toBeInTheDocument();
   });
 
@@ -136,7 +136,7 @@ describe('ShipmentList', () => {
     await waitFor(() => expect(screen.queryByText(/cargando envios/i)).not.toBeInTheDocument());
 
     expect(screen.getByRole('button', { name: /crear envio/i })).toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /cambiar estado/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /eliminar/i })).not.toBeInTheDocument();
   });
 
@@ -148,12 +148,12 @@ describe('ShipmentList', () => {
     render(<ShipmentList />);
     await waitFor(() => expect(screen.queryByText(/cargando envios/i)).not.toBeInTheDocument());
 
-    const options = within(screen.getByRole('combobox'))
+    const options = within(screen.getByRole('combobox', { name: /cambiar estado/i }))
       .getAllByRole('option')
       .map((option) => option.textContent);
     expect(options).toEqual(['Cambiar estado...', 'ENTREGADO', 'FALLIDO', 'CANCELADO']);
 
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'FALLIDO' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /cambiar estado/i }), { target: { value: 'FALLIDO' } });
 
     await waitFor(() => {
       expect(apiClientMock.put).toHaveBeenCalledWith('/api/shipments/1/estado', {
@@ -169,7 +169,7 @@ describe('ShipmentList', () => {
     render(<ShipmentList />);
     await waitFor(() => expect(screen.queryByText(/cargando envios/i)).not.toBeInTheDocument());
 
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'CANCELADO' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /cambiar estado/i }), { target: { value: 'CANCELADO' } });
 
     expect(apiClientMock.put).not.toHaveBeenCalled();
   });
@@ -199,6 +199,40 @@ describe('ShipmentList', () => {
         pesoKg: 3,
         clienteNombre: 'Ana',
         clienteEmail: 'ana@rutaexpress.cl',
+      });
+    });
+  });
+
+  test('el envio puede llevar un servicio del catalogo (id y nombre)', async () => {
+    apiClientMock.get.mockImplementation((url) =>
+      Promise.resolve({
+        data: url === '/api/catalog/services'
+          ? [{ id: 5, nombre: 'Express Terrestre', tipo: 'TERRESTRE' }]
+          : [sampleShipment],
+      })
+    );
+    apiClientMock.post.mockResolvedValue({ data: { ...sampleShipment, id: 3 } });
+
+    render(<ShipmentList />);
+    await screen.findByRole('option', { name: 'Express Terrestre (TERRESTRE)' });
+
+    fireEvent.change(screen.getByLabelText('Origen'), { target: { value: 'Santiago' } });
+    fireEvent.change(screen.getByLabelText('Destino'), { target: { value: 'Temuco' } });
+    fireEvent.change(screen.getByLabelText('Peso (kg)'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Cliente'), { target: { value: 'Ana' } });
+    fireEvent.change(screen.getByLabelText('Email del cliente'), { target: { value: 'ana@rutaexpress.cl' } });
+    fireEvent.change(screen.getByLabelText('Servicio'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: /crear envio/i }));
+
+    await waitFor(() => {
+      expect(apiClientMock.post).toHaveBeenCalledWith('/api/shipments', {
+        origen: 'Santiago',
+        destino: 'Temuco',
+        pesoKg: 3,
+        clienteNombre: 'Ana',
+        clienteEmail: 'ana@rutaexpress.cl',
+        serviceId: 5,
+        serviceName: 'Express Terrestre',
       });
     });
   });

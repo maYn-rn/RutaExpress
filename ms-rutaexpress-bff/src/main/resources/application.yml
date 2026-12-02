@@ -19,5 +19,7 @@ app:
     rabbit-admin-url: ${RABBIT_ADMIN_SERVICE_URL:http://localhost:8084}
     notifications-url: ${NOTIFICATIONS_SERVICE_URL:http://localhost:8083}
     kafka-admin-url: ${KAFKA_ADMIN_SERVICE_URL:http://localhost:8085}
+    audit-url: ${AUDIT_SERVICE_URL:http://localhost:8087}
+    report-url: ${REPORT_SERVICE_URL:http://localhost:8088}
   cors:
     frontend-origin: ${FRONTEND_ORIGIN:http://localhost:3000}
