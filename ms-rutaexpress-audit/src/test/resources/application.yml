@@ -1,0 +1,33 @@
+# Este archivo REEMPLAZA al application.yml principal en los tests (mismo nombre):
+# por eso repite las propiedades app.* que necesitan los beans.
+spring:
+  application:
+    name: ms-rutaexpress-audit
+  datasource:
+    url: jdbc:h2:mem:audit-test;DB_CLOSE_DELAY=-1;MODE=MySQL
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+        jdbc:
+          time_zone: UTC
+  kafka:
+    bootstrap-servers: localhost:9092
+
+app:
+  kafka:
+    bootstrap-servers: localhost:9092
+    topics:
+      audit-timeline: audit.timeline
+      shipments-events: shipments.events
+    consumer:
+      group-id: audit-service
+      concurrency: 3
+      dlt-name: audit
+      # Los tests no levantan los listeners (no hay broker)
+      auto-startup: false

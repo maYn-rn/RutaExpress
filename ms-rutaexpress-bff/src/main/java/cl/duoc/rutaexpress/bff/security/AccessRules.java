@@ -12,6 +12,8 @@ public final class AccessRules {
     public static final String ROLE_ADMIN = "Admin";
     public static final String ROLE_OPERADOR = "Operador";
     public static final String ROLE_CLIENTE = "Cliente";
+    /** Solo lectura de la auditoria (App role "Auditor" en Azure AD). */
+    public static final String ROLE_AUDITOR = "Auditor";
     public static final String API_SCOPE = "access_as_user";
 
     /** Cualquier usuario autenticado cuyo token incluya el scope del API. */
@@ -34,9 +36,12 @@ public final class AccessRules {
     /** Administrar Kafka (topicos, particiones, configs, consumer groups): solo Admin. */
     public static final String CAN_ADMINISTER_KAFKA = CAN_READ + " and hasRole('" + ROLE_ADMIN + "')";
 
-    /** Ver la analitica de eventos (envios y catalogo): Admin u Operador, nunca Cliente. */
-    public static final String CAN_VIEW_ANALYTICS = CAN_READ
-            + " and hasAnyRole('" + ROLE_ADMIN + "','" + ROLE_OPERADOR + "')";
+    /** Ver la auditoria (ms-rutaexpress-audit, /api/audit/**): Admin o Auditor. */
+    public static final String CAN_VIEW_AUDIT = CAN_READ
+            + " and hasAnyRole('" + ROLE_ADMIN + "','" + ROLE_AUDITOR + "')";
+
+    /** Ver reportes y KPIs (ms-rutaexpress-report, /api/report/**): solo Admin. */
+    public static final String CAN_VIEW_REPORTS = CAN_READ + " and hasRole('" + ROLE_ADMIN + "')";
 
     private AccessRules() {
     }

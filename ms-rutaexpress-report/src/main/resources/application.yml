@@ -1,0 +1,45 @@
+server:
+  port: 8088
+
+spring:
+  application:
+    name: ms-rutaexpress-report
+  datasource:
+    # Esquema propio. En Docker lo crea (y da permisos a DB_USER) el contenedor
+    # mysql-init del docker-compose.yml raiz.
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:rutaexpress_report}?createDatabaseIfNotExist=true&serverTimezone=UTC
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        jdbc:
+          time_zone: UTC
+  kafka:
+    # Para los beans que Spring Boot crea por su cuenta (ej. KafkaAdmin): mismo cluster
+    bootstrap-servers: ${app.kafka.bootstrap-servers}
+
+# ============================================================
+#  Kafka: consumidor de reportes (ver KafkaConsumerConfig).
+#  Fuera de Docker: KAFKA_BOOTSTRAP_SERVERS=localhost:9092,localhost:9093,localhost:9094
+# ============================================================
+app:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094}
+    topics:
+      shipments-events: shipments.events
+    consumer:
+      # Grupo propio: lee shipments.events de forma independiente a audit-service
+      group-id: report-service
+      concurrency: ${KAFKA_CONSUMER_CONCURRENCY:3}
+      # DLT: <topico>.<dlt-name>.DLT -> shipments.events.report.DLT
+      dlt-name: report
+      auto-startup: ${KAFKA_CONSUMER_AUTO_STARTUP:true}
+
+  report:
+    # GET /api/report/top-services: limite por defecto y maximo
+    top-services-max-limit: 50

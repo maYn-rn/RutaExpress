@@ -31,6 +31,7 @@ const EMPTY_FORM = {
   pesoKg: '',
   clienteNombre: '',
   clienteEmail: '',
+  serviceId: '',
 };
 
 function isPositiveNumber(value) {
@@ -69,12 +70,42 @@ function formatFecha(value) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
+// Servicios del catalogo para el selector del formulario. Si el catalogo no
+// responde, el envio se puede crear igual sin servicio (es opcional).
+function useCatalogServices(apiClient) {
+  const [services, setServices] = useState([]);
+  const [servicesError, setServicesError] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get('/api/catalog/services')
+      .then((response) => {
+        if (active) {
+          const list = Array.isArray(response.data) ? response.data : [];
+          setServices(list.filter((service) => service?.id != null && service?.nombre));
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setServicesError('No se pudo cargar el catalogo de servicios; puedes crear el envio sin servicio.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiClient]);
+
+  return { services, servicesError };
+}
+
 function CreateShipmentForm({ apiClient, onCreated }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const askEmail = hasAnyRole(useUserRoles(), WRITE_ROLES);
+  const { services, servicesError } = useCatalogServices(apiClient);
 
   const handleChange = (field) => (event) => {
     setForm((prev) => ({ ...prev, [field]: event.target.value }));
@@ -100,6 +131,13 @@ function CreateShipmentForm({ apiClient, onCreated }) {
     };
     if (askEmail) {
       payload.clienteEmail = form.clienteEmail.trim();
+    }
+    // El nombre viaja junto al id: queda en el envio y en el evento de Kafka
+    // (report lo usa para el ranking sin consultar el catalogo).
+    const selectedService = services.find((service) => String(service.id) === form.serviceId);
+    if (selectedService) {
+      payload.serviceId = selectedService.id;
+      payload.serviceName = selectedService.nombre;
     }
 
     apiClient
@@ -170,6 +208,19 @@ function CreateShipmentForm({ apiClient, onCreated }) {
             disabled={submitting}
           />
           {fieldErrors.clienteNombre && <span className="field-error">{fieldErrors.clienteNombre}</span>}
+        </div>
+
+        <div className="form-field">
+          <label htmlFor="serviceId">Servicio</label>
+          <select id="serviceId" value={form.serviceId} onChange={handleChange('serviceId')} disabled={submitting}>
+            <option value="">Sin servicio</option>
+            {services.map((service) => (
+              <option key={service.id} value={String(service.id)}>
+                {service.tipo ? `${service.nombre} (${service.tipo})` : service.nombre}
+              </option>
+            ))}
+          </select>
+          {servicesError && <span className="field-error">{servicesError}</span>}
         </div>
 
         {askEmail && (
@@ -284,7 +335,12 @@ function ShipmentRow({ shipment, apiClient, onUpdated, onDeleted }) {
         <td>
           <span className={`status-badge status-${shipment.estado.toLowerCase()}`}>{shipment.estado}</span>
           {nextStates.length > 0 && (
-            <select value={selectedStatus} onChange={handleStatusChange} disabled={busy}>
+            <select
+              value={selectedStatus}
+              onChange={handleStatusChange}
+              disabled={busy}
+              aria-label={`Cambiar estado del envio ${shipment.id}`}
+            >
               <option value="">Cambiar estado...</option>
               {nextStates.map((status) => (
                 <option key={status} value={status}>

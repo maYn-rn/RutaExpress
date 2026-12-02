@@ -5,8 +5,10 @@ spring:
   application:
     name: ms-rutaexpress-rabbit-admin
   rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
+    # Cluster de 2 nodos: el cliente prueba las direcciones en orden y se
+    # reconecta a la siguiente si un nodo cae. Valor por defecto = red Docker.
+    # Fuera de Docker (con infra/mq arriba): RABBITMQ_ADDRESSES=localhost:5672,localhost:5673
+    addresses: ${RABBITMQ_ADDRESSES:rabbit1:5672,rabbit2:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
   jackson:

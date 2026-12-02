@@ -17,8 +17,10 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
   rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
+    # Cluster de 2 nodos: el cliente prueba las direcciones en orden y se
+    # reconecta a la siguiente si un nodo cae. Valor por defecto = red Docker.
+    # Fuera de Docker (con infra/mq arriba): RABBITMQ_ADDRESSES=localhost:5672,localhost:5673
+    addresses: ${RABBITMQ_ADDRESSES:rabbit1:5672,rabbit2:5672}
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
 
@@ -42,9 +44,12 @@ app:
       # Envio registrado: guia de despacho / etiqueta
       label-gen: label.gen
 
-  # Kafka: canal adicional en paralelo a RabbitMQ (mismo EventEnvelope).
+  # Kafka: canal adicional en paralelo a RabbitMQ. ShipmentEvent en shipments.events
+  # (key = shipmentId) y AuditEvent en audit.timeline (key = eventId). Toda la
+  # configuracion del productor vive en messaging/kafka/config/KafkaConfig.
   # Fuera de Docker: KAFKA_BOOTSTRAP_SERVERS=localhost:9092,localhost:9093,localhost:9094
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka-broker-1:29092,kafka-broker-2:29093,kafka-broker-3:29094}
     topics:
-      shipment-events: shipment-events
+      shipments-events: shipments.events
+      audit-timeline: audit.timeline

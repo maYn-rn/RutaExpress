@@ -32,4 +32,21 @@ class ProxyServiceUnavailableTest {
         assertThat(response.getBody()).contains("\"status\":503").contains("envios");
     }
 
+    @Test
+    void auditAndReportReturn503WhenServiceIsDown() {
+        org.springframework.mock.web.MockHttpServletRequest request =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/audit/events");
+        request.setQueryString("type=SHIPMENT_CREATED&size=5");
+
+        ResponseEntity<String> audit = new ReadOnlyProxy(WebClient.create(), "http://127.0.0.1:1", "de auditoria")
+                .forwardGet(request);
+        ResponseEntity<String> report = new ReadOnlyProxy(WebClient.create(), "http://127.0.0.1:1", "de reportes")
+                .forwardGet(new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/report/kpis"));
+
+        assertThat(audit.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(audit.getBody()).contains("\"status\":503").contains("El servicio de auditoria no esta disponible");
+        assertThat(report.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(report.getBody()).contains("reportes");
+    }
+
 }

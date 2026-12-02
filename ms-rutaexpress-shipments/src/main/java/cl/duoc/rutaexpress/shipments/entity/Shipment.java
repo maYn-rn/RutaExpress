@@ -53,6 +53,23 @@ public class Shipment {
     @Column(name = "cliente_email")
     private String clienteEmail;
 
+    /**
+     * Servicio del catalogo (ms-rutaexpress-catalog) con el que se despacha el
+     * envio. Opcional: los envios creados antes de existir este campo, o sin
+     * servicio elegido, quedan en null. No es FK: catalog tiene su propio dominio.
+     */
+    @Column(name = "service_id")
+    private Long serviceId;
+
+    /**
+     * Nombre del servicio tal como se eligio al crear el envio (lo envia el
+     * frontend junto con serviceId). Se guarda aqui y viaja en el evento para
+     * que los consumidores (report) no dependan de catalog: si luego el servicio
+     * se renombra o elimina, el envio conserva el nombre con que se despacho.
+     */
+    @Column(name = "service_name")
+    private String serviceName;
+
     @CreationTimestamp
     @Column(name = "fecha_creacion", nullable = false, updatable = false)
     private LocalDateTime fechaCreacion;

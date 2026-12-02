@@ -549,3 +549,146 @@ button.danger:hover:not(:disabled) {
   margin-top: 0.3rem;
   font-size: 0.8rem;
 }
+
+/* Menu principal (rutas /, /reports y /audit): enlaces con el mismo aspecto que las pestanas */
+
+a.tab {
+  display: inline-block;
+  border: 1px solid #61dafb;
+  color: #61dafb;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+a.tab:hover {
+  background-color: rgba(97, 218, 251, 0.12);
+}
+
+a.tab.active {
+  background-color: #61dafb;
+  color: #20232a;
+}
+
+.main-nav {
+  border-bottom: 1px solid #4a4f5a;
+  padding-bottom: 0.5rem;
+}
+
+/* Reportes y auditoria */
+
+.report-page,
+.audit-page {
+  max-width: 1100px;
+}
+
+.report-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.range-select select,
+.audit-filters select {
+  padding: 0.35rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid #565c68;
+  background-color: #282c34;
+  color: #f5f5f5;
+}
+
+.kpi-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.25rem;
+  background-color: #333842;
+  border: 1px solid #4a4f5a;
+  border-radius: 8px;
+}
+
+.kpi-label {
+  color: #c7cad1;
+  font-size: 0.85rem;
+}
+
+.kpi-value {
+  color: #61dafb;
+  font-size: 1.8rem;
+}
+
+.report-section {
+  margin-top: 1.5rem;
+}
+
+.report-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.5rem;
+}
+
+.hour-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 120px;
+  padding: 0.5rem;
+  background-color: #1f2229;
+  border: 1px solid #4a4f5a;
+  border-radius: 6px;
+}
+
+.hour-bar {
+  flex: 1;
+  min-height: 2px;
+  background-color: #61dafb;
+  border-radius: 2px 2px 0 0;
+}
+
+.report-table {
+  margin-top: 0.75rem;
+}
+
+.audit-table td {
+  font-size: 0.85rem;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+
+.audit-timeline {
+  padding: 1rem 1.25rem;
+  background-color: #333842;
+  border: 1px solid #4a4f5a;
+  border-radius: 8px;
+}
+
+.timeline-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+}
+
+.timeline-item {
+  margin-bottom: 0.5rem;
+}
+
+.timeline-date {
+  display: inline-block;
+  min-width: 11rem;
+  color: #c7cad1;
+}

@@ -3,6 +3,7 @@ package cl.duoc.rutaexpress.kafkaadmin.exception;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.errors.GroupNotEmptyException;
 import org.apache.kafka.common.errors.InvalidConfigurationException;
 import org.apache.kafka.common.errors.InvalidPartitionsException;
 import org.apache.kafka.common.errors.InvalidReplicationFactorException;
@@ -70,6 +71,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceConflictException.class)
     public ResponseEntity<Map<String, Object>> handleConflict(ResourceConflictException ex, HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), List.of(), request);
+    }
+
+    /** Respaldo: Kafka rechaza borrar un grupo con miembros activos. */
+    @ExceptionHandler(GroupNotEmptyException.class)
+    public ResponseEntity<Map<String, Object>> handleGroupNotEmpty(GroupNotEmptyException ex,
+                                                                   HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, "El consumer group tiene consumidores activos: " + ex.getMessage(),
+                List.of(), request);
     }
 
     /** Por ejemplo, factor de replicacion mayor a la cantidad de brokers o un config invalido. */

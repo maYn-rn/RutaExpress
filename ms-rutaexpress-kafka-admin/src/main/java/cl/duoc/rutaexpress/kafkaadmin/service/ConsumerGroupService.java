@@ -3,16 +3,24 @@ package cl.duoc.rutaexpress.kafkaadmin.service;
 import cl.duoc.rutaexpress.kafkaadmin.dto.ConsumerGroupLagResponse;
 import cl.duoc.rutaexpress.kafkaadmin.dto.ConsumerGroupSummaryResponse;
 import cl.duoc.rutaexpress.kafkaadmin.dto.PartitionLagResponse;
+import cl.duoc.rutaexpress.kafkaadmin.dto.ResetOffsetsRequest;
+import cl.duoc.rutaexpress.kafkaadmin.dto.ResetOffsetsResponse;
+import cl.duoc.rutaexpress.kafkaadmin.exception.ResourceConflictException;
 import cl.duoc.rutaexpress.kafkaadmin.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.ConsumerGroupDescription;
 import org.apache.kafka.clients.admin.ConsumerGroupListing;
+import org.apache.kafka.clients.admin.ListOffsetsResult;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.clients.admin.TopicDescription;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.ConsumerGroupState;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.GroupIdNotFoundException;
+import org.apache.kafka.common.errors.GroupNotEmptyException;
+import org.apache.kafka.common.errors.UnknownMemberIdException;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -74,6 +82,72 @@ public class ConsumerGroupService {
 
         long totalLag = partitions.stream().mapToLong(PartitionLagResponse::lag).sum();
         return new ConsumerGroupLagResponse(groupId, state.toString(), totalLag, partitions);
+    }
+
+    /**
+     * Elimina el grupo (y sus offsets commiteados). Solo con el grupo vacio:
+     * borrar un grupo con consumidores activos lo dejaria en un estado
+     * inconsistente, por eso Kafka tambien lo rechaza (GroupNotEmptyException).
+     */
+    public void deleteGroup(String groupId) {
+        requireEmpty(groupId, "eliminar");
+        try {
+            KafkaFutures.await(adminClient.deleteConsumerGroups(List.of(groupId)).all());
+        } catch (GroupNotEmptyException ex) {
+            // Un consumidor se unio entre la verificacion y el borrado
+            throw notEmpty(groupId, "eliminar", "tiene consumidores activos");
+        } catch (GroupIdNotFoundException ex) {
+            throw groupNotFound(groupId);
+        }
+    }
+
+    /**
+     * Reposiciona los offsets del grupo en TODAS las particiones del topico al
+     * inicio (earliest) o al final (latest). Solo con el grupo vacio: los
+     * consumidores activos sobrescribirian el reset con su proximo commit.
+     */
+    public ResetOffsetsResponse resetOffsets(String groupId, ResetOffsetsRequest request) {
+        requireEmpty(groupId, "reposicionar los offsets de");
+        String topic = request.topic().trim();
+
+        // UnknownTopicOrPartitionException -> 404 en el GlobalExceptionHandler
+        TopicDescription description = KafkaFutures.await(
+                adminClient.describeTopics(List.of(topic)).allTopicNames()).get(topic);
+
+        OffsetSpec spec = request.to() == ResetOffsetsRequest.Target.EARLIEST ? OffsetSpec.earliest() : OffsetSpec.latest();
+        Map<TopicPartition, OffsetSpec> query = new HashMap<>();
+        description.partitions().forEach(p -> query.put(new TopicPartition(topic, p.partition()), spec));
+
+        Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> offsets =
+                KafkaFutures.await(adminClient.listOffsets(query).all());
+
+        Map<TopicPartition, OffsetAndMetadata> newOffsets = new HashMap<>();
+        offsets.forEach((tp, info) -> newOffsets.put(tp, new OffsetAndMetadata(info.offset())));
+        try {
+            KafkaFutures.await(adminClient.alterConsumerGroupOffsets(groupId, newOffsets).all());
+        } catch (UnknownMemberIdException ex) {
+            // Kafka rechaza el cambio si el grupo dejo de estar vacio entre la verificacion y el reset
+            throw notEmpty(groupId, "reposicionar los offsets de", "tiene consumidores activos");
+        }
+
+        List<ResetOffsetsResponse.PartitionOffset> partitions = newOffsets.entrySet().stream()
+                .map(e -> new ResetOffsetsResponse.PartitionOffset(e.getKey().partition(), e.getValue().offset()))
+                .sorted(Comparator.comparingInt(ResetOffsetsResponse.PartitionOffset::partition))
+                .toList();
+        return new ResetOffsetsResponse(groupId, topic, request.to(), partitions);
+    }
+
+    /** 404 si el grupo no existe; 409 si tiene miembros (Stable, rebalanceando, etc). */
+    private void requireEmpty(String groupId, String action) {
+        ConsumerGroupState state = describeState(groupId);
+        if (state != ConsumerGroupState.EMPTY) {
+            throw notEmpty(groupId, action, "no esta vacio (estado " + state + ")");
+        }
+    }
+
+    private static ResourceConflictException notEmpty(String groupId, String action, String reason) {
+        return new ResourceConflictException("No se puede " + action + " el consumer group '" + groupId + "': "
+                + reason + ". Deten sus consumidores y vuelve a intentarlo.");
     }
 
     private ConsumerGroupState describeState(String groupId) {

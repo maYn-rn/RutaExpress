@@ -8,7 +8,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
-/** Reenvia hacia ms-rutaexpress-notifications (notificaciones, metricas de mensajeria y analitica Kafka). */
+/** Reenvia hacia ms-rutaexpress-notifications (notificaciones y metricas de mensajeria RabbitMQ). */
 @Service
 @RequiredArgsConstructor
 public class NotificationProxyService {
@@ -25,14 +25,6 @@ public class NotificationProxyService {
 
     public ResponseEntity<String> getMessagingMetrics() {
         return forward(HttpMethod.GET, "/api/messaging/metrics");
-    }
-
-    public ResponseEntity<String> getShipmentAnalytics() {
-        return forward(HttpMethod.GET, "/api/analytics/shipments");
-    }
-
-    public ResponseEntity<String> getCatalogAnalytics() {
-        return forward(HttpMethod.GET, "/api/analytics/catalog");
     }
 
     private ResponseEntity<String> forward(HttpMethod method, String uri, Object... uriVariables) {

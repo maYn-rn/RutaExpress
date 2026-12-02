@@ -40,13 +40,20 @@ import static org.mockito.Mockito.when;
 @SuppressWarnings("unchecked")
 class TopicProvisionerTest {
 
-    private static final long THIRTY_DAYS = 2_592_000_000L;
+    private static final long FIVE_DAYS = 432_000_000L;
+    private static final long TEN_DAYS = 864_000_000L;
+    private static final long TWENTY_ONE_DAYS = 1_814_400_000L;
+    private static final long ONE_DAY = 86_400_000L;
     private static final List<Node> THREE_BROKERS = List.of(new Node(1, "b1", 29092), new Node(2, "b2", 29093),
             new Node(3, "b3", 29094));
 
-    private static final TopicSpec SHIPMENTS = new TopicSpec("shipment-events", 3, (short) 3, THIRTY_DAYS, "delete");
-    private static final TopicSpec CATALOG = new TopicSpec("catalog-events", 3, (short) 3, null, "compact");
-    private static final TopicSpec SHIPMENTS_DLT = new TopicSpec("shipment-events.DLT", 3, (short) 3, THIRTY_DAYS, "delete");
+    // Los mismos topicos que declara application.yml (Caso 3 / EP5)
+    private static final TopicSpec SHIPMENTS =
+            new TopicSpec("shipments.events", 3, (short) 3, FIVE_DAYS, "delete", 2, null, null);
+    private static final TopicSpec AUDIT =
+            new TopicSpec("audit.timeline", 3, (short) 3, TWENTY_ONE_DAYS, "compact,delete", 2, ONE_DAY, "0.5");
+    private static final TopicSpec SHIPMENTS_AUDIT_DLT =
+            new TopicSpec("shipments.events.audit.DLT", 3, (short) 3, TEN_DAYS, "delete", 2, null, null);
 
     private final AdminClient adminClient = mock(AdminClient.class);
     /** Configs actuales de los topicos que "ya existen" en el cluster simulado. */
@@ -55,47 +62,105 @@ class TopicProvisionerTest {
     @Test
     void creaFaltantesOmiteIgualesYActualizaLosQueDifieren() {
         givenBrokers(THREE_BROKERS);
-        // catalog-events ya existe con la misma config -> OMITIDO
-        existingConfigs.put("catalog-events", config("cleanup.policy", "compact", "retention.ms", "604800000"));
-        // shipment-events.DLT ya existe con retencion de 7 dias -> ACTUALIZADO
-        existingConfigs.put("shipment-events.DLT", config("cleanup.policy", "delete", "retention.ms", "604800000"));
+        // audit.timeline ya existe con la misma config -> OMITIDO
+        existingConfigs.put("audit.timeline", auditConfig(TWENTY_ONE_DAYS));
+        // la DLT ya existe con retencion de 7 dias -> ACTUALIZADO
+        existingConfigs.put("shipments.events.audit.DLT", config("cleanup.policy", "delete",
+                "retention.ms", "604800000", "min.insync.replicas", "2"));
         givenExistingTopics();
         givenCreateOk();
         givenAlterOk();
 
-        provisioner(SHIPMENTS, CATALOG, SHIPMENTS_DLT).run(new DefaultApplicationArguments());
+        provisioner(SHIPMENTS, AUDIT, SHIPMENTS_AUDIT_DLT).run(new DefaultApplicationArguments());
 
         // Solo se crea el faltante, con particiones, RF y configs declaradas
         ArgumentCaptor<Collection<NewTopic>> created = ArgumentCaptor.forClass(Collection.class);
         verify(adminClient, times(1)).createTopics(created.capture());
         NewTopic newTopic = created.getValue().iterator().next();
-        assertThat(newTopic.name()).isEqualTo("shipment-events");
+        assertThat(newTopic.name()).isEqualTo("shipments.events");
         assertThat(newTopic.numPartitions()).isEqualTo(3);
         assertThat(newTopic.replicationFactor()).isEqualTo((short) 3);
-        assertThat(newTopic.configs()).containsExactlyInAnyOrderEntriesOf(
-                Map.of("retention.ms", String.valueOf(THIRTY_DAYS), "cleanup.policy", "delete"));
+        assertThat(newTopic.configs()).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "retention.ms", String.valueOf(FIVE_DAYS),
+                "cleanup.policy", "delete",
+                "min.insync.replicas", "2"));
 
         // Solo se altera el que difiere, y solo la config distinta (no se tocan particiones)
         ArgumentCaptor<Map<ConfigResource, Collection<AlterConfigOp>>> altered = ArgumentCaptor.forClass(Map.class);
         verify(adminClient, times(1)).incrementalAlterConfigs(altered.capture());
         Map<ConfigResource, Collection<AlterConfigOp>> ops = altered.getValue();
-        assertThat(ops).containsOnlyKeys(new ConfigResource(ConfigResource.Type.TOPIC, "shipment-events.DLT"));
+        assertThat(ops).containsOnlyKeys(new ConfigResource(ConfigResource.Type.TOPIC, "shipments.events.audit.DLT"));
         AlterConfigOp op = ops.values().iterator().next().iterator().next();
         assertThat(ops.values().iterator().next()).hasSize(1);
         assertThat(op.opType()).isEqualTo(AlterConfigOp.OpType.SET);
         assertThat(op.configEntry().name()).isEqualTo("retention.ms");
-        assertThat(op.configEntry().value()).isEqualTo(String.valueOf(THIRTY_DAYS));
+        assertThat(op.configEntry().value()).isEqualTo(String.valueOf(TEN_DAYS));
         verify(adminClient, never()).createPartitions(anyMap());
+    }
+
+    @Test
+    void creaAuditTimelineConCompactDeleteYSusConfigsDeCompactacion() {
+        givenBrokers(THREE_BROKERS);
+        givenExistingTopics();
+        givenCreateOk();
+
+        provisioner(AUDIT).run(new DefaultApplicationArguments());
+
+        ArgumentCaptor<Collection<NewTopic>> created = ArgumentCaptor.forClass(Collection.class);
+        verify(adminClient).createTopics(created.capture());
+        assertThat(created.getValue().iterator().next().configs()).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "cleanup.policy", "compact,delete",
+                "retention.ms", String.valueOf(TWENTY_ONE_DAYS),
+                "min.insync.replicas", "2",
+                "delete.retention.ms", String.valueOf(ONE_DAY),
+                "min.cleanable.dirty.ratio", "0.5"));
+    }
+
+    @Test
+    void actualizaTodasLasConfigsQueDifierenEnUnaSolaOperacion() {
+        givenBrokers(THREE_BROKERS);
+        // existe con la politica y retencion antiguas
+        existingConfigs.put("audit.timeline", config("cleanup.policy", "delete", "retention.ms", "604800000",
+                "min.insync.replicas", "2", "delete.retention.ms", String.valueOf(ONE_DAY),
+                "min.cleanable.dirty.ratio", "0.5"));
+        givenExistingTopics();
+        givenAlterOk();
+
+        provisioner(AUDIT).run(new DefaultApplicationArguments());
+
+        ArgumentCaptor<Map<ConfigResource, Collection<AlterConfigOp>>> altered = ArgumentCaptor.forClass(Map.class);
+        verify(adminClient).incrementalAlterConfigs(altered.capture());
+        Map<String, String> changed = new HashMap<>();
+        altered.getValue().values().iterator().next()
+                .forEach(op -> changed.put(op.configEntry().name(), op.configEntry().value()));
+        assertThat(changed).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "cleanup.policy", "compact,delete",
+                "retention.ms", String.valueOf(TWENTY_ONE_DAYS)));
+    }
+
+    @Test
+    void noBorraTopicosViejosQueYaNoEstanDeclarados() {
+        givenBrokers(THREE_BROKERS);
+        existingConfigs.put("legacy-topic-a", config("cleanup.policy", "delete"));
+        existingConfigs.put("legacy-topic-b", config("cleanup.policy", "compact"));
+        existingConfigs.put("shipments.events", shipmentsConfig());
+        givenExistingTopics();
+
+        provisioner(SHIPMENTS).run(new DefaultApplicationArguments());
+
+        verify(adminClient, never()).deleteTopics(anyCollection());
+        verify(adminClient, never()).createTopics(anyCollection());
+        verify(adminClient, never()).incrementalAlterConfigs(anyMap());
     }
 
     @Test
     void esIdempotenteSiTodoExisteYCoincideNoCreaNiAltera() {
         givenBrokers(THREE_BROKERS);
-        existingConfigs.put("shipment-events", config("cleanup.policy", "delete", "retention.ms", String.valueOf(THIRTY_DAYS)));
-        existingConfigs.put("catalog-events", config("cleanup.policy", "compact"));
+        existingConfigs.put("shipments.events", shipmentsConfig());
+        existingConfigs.put("audit.timeline", auditConfig(TWENTY_ONE_DAYS));
         givenExistingTopics();
 
-        provisioner(SHIPMENTS, CATALOG).run(new DefaultApplicationArguments());
+        provisioner(SHIPMENTS, AUDIT).run(new DefaultApplicationArguments());
 
         verify(adminClient, never()).createTopics(anyCollection());
         verify(adminClient, never()).incrementalAlterConfigs(anyMap());
@@ -104,7 +169,7 @@ class TopicProvisionerTest {
     @Test
     void siOtroProcesoLoCreaAntesSeReconciliaComoExistente() {
         givenBrokers(THREE_BROKERS);
-        existingConfigs.put("catalog-events", config("cleanup.policy", "delete"));  // existe en el cluster...
+        existingConfigs.put("audit.timeline", config("cleanup.policy", "delete"));  // existe en el cluster...
         givenExistingTopics();
         ListTopicsResult staleList = mock(ListTopicsResult.class);                  // ...pero listTopics aun no lo ve
         when(staleList.names()).thenReturn(ok(Set.of()));
@@ -114,7 +179,7 @@ class TopicProvisionerTest {
         when(adminClient.createTopics(anyCollection())).thenReturn(result);
         givenAlterOk();
 
-        assertThatCode(() -> provisioner(CATALOG).run(new DefaultApplicationArguments()))
+        assertThatCode(() -> provisioner(AUDIT).run(new DefaultApplicationArguments()))
                 .doesNotThrowAnyException();
 
         verify(adminClient).incrementalAlterConfigs(anyMap());
@@ -169,7 +234,7 @@ class TopicProvisionerTest {
         when(okResult.all()).thenReturn(ok(null));
         when(adminClient.createTopics(anyCollection())).thenReturn(failing, okResult);
 
-        assertThatCode(() -> provisioner(SHIPMENTS, CATALOG).run(new DefaultApplicationArguments()))
+        assertThatCode(() -> provisioner(SHIPMENTS, AUDIT).run(new DefaultApplicationArguments()))
                 .doesNotThrowAnyException();
 
         verify(adminClient, times(2)).createTopics(anyCollection());
@@ -220,6 +285,16 @@ class TopicProvisionerTest {
         AlterConfigsResult result = mock(AlterConfigsResult.class);
         when(result.all()).thenReturn(ok(null));
         when(adminClient.incrementalAlterConfigs(anyMap())).thenReturn(result);
+    }
+
+    private static Config shipmentsConfig() {
+        return config("cleanup.policy", "delete", "retention.ms", String.valueOf(FIVE_DAYS), "min.insync.replicas", "2");
+    }
+
+    private static Config auditConfig(long retentionMs) {
+        return config("cleanup.policy", "compact,delete", "retention.ms", String.valueOf(retentionMs),
+                "min.insync.replicas", "2", "delete.retention.ms", String.valueOf(ONE_DAY),
+                "min.cleanable.dirty.ratio", "0.5");
     }
 
     private static Config config(String... keyValues) {
