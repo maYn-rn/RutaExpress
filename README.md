@@ -355,6 +355,22 @@ npm install
 npm start                # http://localhost:3000
 ```
 
+En Mac / Linux (sin PowerShell), los mismos pasos a mano. `--wait` espera a que los contenedores estén sanos antes de seguir:
+
+```bash
+docker network create rutaexpress-net
+docker compose -f infra/mq/compose.yml up -d --wait
+docker compose -f infra/kafka/compose.yml up -d --wait
+docker compose up -d --build
+
+cd frontend-rutaexpress
+cp .env.example .env     # completar con los datos de Azure
+npm install
+npm start                # http://localhost:3000
+```
+
+Para bajar todo: `docker compose down`, luego `docker compose -f infra/kafka/compose.yml down` y `docker compose -f infra/mq/compose.yml down`.
+
 | URL | Qué es |
 |---|---|
 | http://localhost:8080 | BFF (API para el frontend) |
